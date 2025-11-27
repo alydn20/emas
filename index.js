@@ -81,21 +81,26 @@ let cachedMarketData = {
   usdIdr: { rate: 16600 }, // Updated default to current market rate
   xauUsd: null,
   economicEvents: null,
-  lastUpdate: 0
+  lastUpdate: 0,
+  lastUsdIdrFetch: 0 // Track kapan terakhir fetch USD/IDR
 }
 
 // Background task untuk pre-fetch market data
-// USD/IDR only fetched at second 50 of each minute
+// USD/IDR fetched setiap menit (sama seperti ketik "emas")
 // XAU/USD and calendar updated every 5 seconds
 setInterval(async () => {
   try {
-    const currentSecond = new Date().getSeconds();
+    const now = Date.now()
+    const currentMinute = Math.floor(now / 60000)
+    const lastFetchMinute = Math.floor(cachedMarketData.lastUsdIdrFetch / 60000)
 
-    // Fetch USD/IDR only at second 50
+    // Fetch USD/IDR setiap ganti menit (sama seperti ketik "emas")
     let usdIdr = cachedMarketData.usdIdr;
-    if (currentSecond >= 50 && currentSecond <= 51) {
+    if (currentMinute !== lastFetchMinute || cachedMarketData.lastUsdIdrFetch === 0) {
       try {
         usdIdr = await fetchUSDIDRFromGoogle();
+        cachedMarketData.lastUsdIdrFetch = now
+        console.log(`[Cache] USD/IDR updated: Rp ${usdIdr.rate.toLocaleString('id-ID')}`)
       } catch (e) {
         // Keep old USD/IDR if fetch fails
       }
@@ -108,15 +113,16 @@ setInterval(async () => {
     ]);
 
     cachedMarketData = {
+      ...cachedMarketData,
       usdIdr,
       xauUsd,
       economicEvents,
-      lastUpdate: Date.now()
+      lastUpdate: now
     }
   } catch (e) {
     // Silent fail - keep old cache
   }
-}, 5000) // Check every 5 seconds, but USD/IDR only at second 50
+}, 5000) // Check every 5 seconds, USD/IDR setiap ganti menit
 
 function pushLog(s) {
   const logMsg = `${new Date().toISOString().substring(11, 19)} ${s}`
@@ -1212,6 +1218,7 @@ console.log(`📊 Price check: every ${PRICE_CHECK_INTERVAL/1000}s (ULTRA REAL-T
 console.log(`📊 Min price change: ±Rp${MIN_PRICE_CHANGE}`)
 console.log(`⏱️  Stale price threshold: ${STALE_PRICE_THRESHOLD/60000} minutes`)
 console.log(`🔧 XAU/USD cache: ${XAU_CACHE_DURATION/1000}s`)
+console.log(`💱 USD/IDR: Update setiap menit (sama seperti ketik "emas")`)
 console.log(`📅 Economic calendar: USD High-Impact (auto-hide 3hrs, WIB)`)
 console.log(`⚡ Batch size: ${BATCH_SIZE} messages`)
 console.log(`⚡ Batch delay: ${BATCH_DELAY}ms`)
@@ -1394,11 +1401,22 @@ async function start() {
       isReady = false
       pushLog('⏳ Warming up 15s...')
       
-      setTimeout(() => {
+      setTimeout(async () => {
+        // Fetch USD/IDR langsung saat startup (sama seperti ketik "emas")
+        try {
+          pushLog('💱 Fetching initial USD/IDR...')
+          const usdIdr = await fetchUSDIDRFromGoogle()
+          cachedMarketData.usdIdr = usdIdr
+          cachedMarketData.lastUsdIdrFetch = Date.now()
+          pushLog(`💱 Initial USD/IDR: Rp ${usdIdr.rate.toLocaleString('id-ID')}`)
+        } catch (e) {
+          pushLog(`⚠️ Initial USD/IDR fetch failed, using default`)
+        }
+
         isReady = true
         pushLog('🚀 Bot ready!')
         checkPriceUpdate()
-        
+
         fetchEconomicCalendar().then(events => {
           if (events && events.length > 0) {
             pushLog(`📅 Loaded ${events.length} economic events`)
